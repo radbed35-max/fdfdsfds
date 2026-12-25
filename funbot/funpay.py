@@ -5,11 +5,13 @@ import time
 from dataclasses import dataclass, field
 
 from FunPayAPI import Account, enums, exceptions
+from FunPayAPI.common.utils import parse_wait_time
 
 logger = logging.getLogger(__name__)
 
 SESSION_TTL = 40 * 60   # FunPay просит обновлять PHPSESSID раз в 40-60 минут
 LOTS_TTL = 120          # чтобы каждое нажатие кнопки не дёргало FunPay
+REJECTED_RETRY = 3600   # отклонённый запрос не повторяем каждые 5 минут
 
 
 @dataclass
@@ -37,7 +39,7 @@ class Group:
 @dataclass
 class RaiseResult:
     status: str             # ok | wait | error | auth
-    wait: int = 0
+    wait: int = 0           # для error: через сколько повторить (0 = как обычно)
     message: str = ""
 
 
@@ -122,9 +124,30 @@ class FunPayGateway:
             return RaiseResult("error", message=_funpay_message(error))
         except exceptions.UnauthorizedError:
             return RaiseResult("auth", message="FunPay не принял golden_key")
+        except exceptions.RequestFailedError as error:
+            return _rejected(category_id, error)
         except Exception as error:  # сеть, изменившаяся вёрстка и т.п.
             logger.warning("Ошибка поднятия %s: %s", category_id, type(error).__name__)
             return RaiseResult("error", message=f"Сбой связи с FunPay ({type(error).__name__})")
+
+
+def _rejected(category_id, error) -> RaiseResult:
+    """FunPay ответил не кодом 200: показываем то, что он прислал, без догадок."""
+    status = error.status_code
+    logger.warning("FunPay отклонил поднятие %s: код %s", category_id, status)
+    try:
+        message = str(error.response.json().get("msg") or "")
+    except (ValueError, AttributeError):
+        message = ""
+    if "Подождите" in message:
+        try:
+            return RaiseResult("wait", wait=parse_wait_time(message))
+        except (ValueError, IndexError):
+            pass
+    text = f"FunPay отклонил запрос (код {status})"
+    text += f": {message[:120]}" if message else ", причину и время ожидания не прислал"
+    # 5xx обычно проходит сам, а на отказ 4xx частые повторы только вредят
+    return RaiseResult("error", wait=REJECTED_RETRY if status < 500 else 0, message=text)
 
 
 def _funpay_message(error) -> str:

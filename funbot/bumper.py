@@ -89,7 +89,7 @@ class Bumper:
             self.storage.save_timer(category_id, cooldown_until=until, next_check_at=until + 5,
                                     last_error="")
         else:
-            self.storage.save_timer(category_id, cooldown_until=0, next_check_at=now + self.interval,
+            self.storage.save_timer(category_id, cooldown_until=0, next_check_at=now + max(self.interval, result.wait),
                                     last_error=result.message)
             # одна и та же ошибка не присылается каждые 5 минут
             if result.message != previous_error:
