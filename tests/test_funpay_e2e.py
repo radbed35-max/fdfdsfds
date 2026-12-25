@@ -89,3 +89,38 @@ def test_old_plaintext_database_is_migrated(make_app, funpay, run, tmp_path):
     run(app.restore_connection())
     assert app.gateway.connected and app.bumper.enabled and app.storage.selected() == {(55, 300)}
     assert GOLDEN_KEY.encode() not in (tmp_path / "funpay_bot.db").read_bytes()
+
+
+def test_dead_key_is_reported_even_without_cached_lots(bot, run, clock):
+    bot.app.storage.select([(55, 300)], True)
+    bot.app.bumper.start()
+    bot.funpay.fail_mode = "logout"
+    for _ in range(3):
+        clock.advance(301)
+        with pytest.raises(Exception):
+            run(bot.app.bumper.tick())
+    assert len(bot.tg.of(SendPhoto)) == 1 and "golden_key" in bot.tg.text
+
+
+def test_cooldowns_reset_for_another_account(bot, run, clock):
+    bot.app.account_changed()
+    bot.app.storage.save_timer(55, cooldown_until=clock() + 9999)
+    bot.funpay.user_id = 8
+    run(bot.press("key"))
+    run(bot.say(GOLDEN_KEY))
+    assert bot.app.storage.timer(55)["cooldown_until"] == 0
+
+
+def test_app_starts_polls_and_stops(bot, make_app, run):
+    """Настоящий путь запуска: восстановление ключа, команды меню, фоновые задачи, polling."""
+    import asyncio
+    app, tg = make_app()
+
+    async def scenario():
+        task = asyncio.create_task(app.run())
+        await asyncio.sleep(1)
+        await app.dp.stop_polling()
+        await asyncio.wait_for(task, 10)
+    run(scenario())
+    names = {type(c).__name__ for c in tg.calls}
+    assert {"SetMyCommands", "SetMyDescription", "GetUpdates"} <= names and app.gateway.connected

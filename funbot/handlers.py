@@ -3,6 +3,7 @@ import logging
 import re
 from pathlib import Path
 
+import requests
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
@@ -75,8 +76,9 @@ class Panel:
 
     def settings(self):
         account = self.app.gateway.account
+        notify = self.app.storage.get("notify", "all")
         return ui.settings(account=account.username if account else None,
-                           notify=self.app.storage.get("notify", "all"))
+                           notify=notify if notify in ui.NOTIFY_LABELS else "all")
 
     async def lots(self, mode="all", page=0, query="", force=False):
         groups = await self.app.gateway.groups(force=force)
@@ -97,8 +99,11 @@ def build_router(app) -> Router:
             return "Сначала подключи FunPay в настройках"
         if isinstance(error, exceptions.UnauthorizedError):
             return "FunPay не принял golden_key. Введи новый в настройках"
-        logger.error("Не удалось загрузить лоты: %s", type(error).__name__)
-        return "FunPay не отвечает, попробуй позже"
+        if isinstance(error, (requests.RequestException, exceptions.RequestFailedError)):
+            logger.warning("FunPay не ответил: %s", type(error).__name__)
+            return "FunPay не отвечает, попробуй позже"
+        logger.error("Сбой обработки нажатия", exc_info=error)
+        return "Что-то пошло не так, смотри лог бота"
 
     # ---- команды: регистрируются первыми, чтобы /cancel не стал «ключом» ----
 
@@ -147,7 +152,7 @@ def build_router(app) -> Router:
                 "settings"))
             return
         app.save_key(token)
-        storage.reset_checks()
+        app.account_changed()
         await state.set_state(None)
         await panel.send(message.bot, message.chat.id, panel.home(f"✅ Подключён аккаунт {username}"))
 

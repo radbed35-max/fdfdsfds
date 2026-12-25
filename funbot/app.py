@@ -53,6 +53,15 @@ class App:
         stored = self.storage.get("golden_key_enc")
         return self.vault.decrypt(stored) if stored else None
 
+    def account_changed(self):
+        """Кулдауны принадлежат аккаунту FunPay: у другого аккаунта свои."""
+        account_id = str(self.gateway.account.id)
+        if self.storage.get("account_id") not in (None, account_id):
+            self.storage.clear_timers()
+        self.storage.set("account_id", account_id)
+        self.storage.delete("plan_error")
+        self.storage.reset_checks()
+
     def forget_key(self):
         self.bumper.stop()
         self.gateway.disconnect()
@@ -61,10 +70,14 @@ class App:
     async def restore_connection(self):
         key = self.load_key()
         if not key:
+            if self.storage.get("golden_key_enc"):
+                logger.warning("Не могу расшифровать golden_key: сменился ENCRYPTION_KEY? "
+                               "Введи ключ заново")
             return
         self.redact(key)
         try:
             logger.info("FunPay подключён: %s", await self.gateway.connect(key))
+            self.account_changed()
         except Exception as error:
             logger.warning("Не удалось восстановить подключение: %s", type(error).__name__)
 

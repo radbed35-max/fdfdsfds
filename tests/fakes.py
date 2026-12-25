@@ -1,4 +1,5 @@
 """Искусственная среда: поддельный сайт FunPay (настоящий HTTP) и поддельный Telegram."""
+import asyncio
 import html
 import json
 import re
@@ -10,7 +11,8 @@ from urllib.parse import parse_qs
 
 import requests
 from aiogram.client.session.base import BaseSession
-from aiogram.methods import AnswerCallbackQuery, DeleteMessage, EditMessageMedia, SendPhoto
+from aiogram.methods import (AnswerCallbackQuery, DeleteMessage, EditMessageMedia, GetMe,
+                             GetUpdates, SendPhoto)
 from aiogram.types import Chat, Message, PhotoSize, Update, User
 
 GOLDEN_KEY = "a1b2c3d4e5f6g7h8i9j0a1b2c3d4e5f6"
@@ -36,6 +38,7 @@ class FakeFunPay:
         self.raised_at: dict[int, float] = {}
         self.raise_requests = []
         self.fail_mode = None       # None | "500" | "logout" | "refuse" | "garbage"
+        self.user_id = 7
         self.now = time.time
         fake = self
 
@@ -114,7 +117,7 @@ class FakeFunPay:
                             for (kind, sid), name in subs.items())
             games += (f'<div class="promo-game-item"><div class="game-title" data-id="{game_id}">'
                       f'<a>{title}</a></div><ul>{items}</ul></div>')
-        data = html.escape(json.dumps({"userId": 7, "csrf-token": "csrf"}))
+        data = html.escape(json.dumps({"userId": self.user_id, "csrf-token": "csrf"}))
         return (f'<html><body data-app-data="{data}"><div class="user-link-name">Seller</div>'
                 f'<div class="promo-game-list">{games}</div></body></html>')
 
@@ -183,6 +186,11 @@ class FakeTelegram(BaseSession):
     async def make_request(self, bot, method, timeout=None):
         check_telegram_limits(method)
         self.calls.append(method)
+        if isinstance(method, GetMe):
+            return User(id=1, is_bot=True, first_name="bot", username="bot")
+        if isinstance(method, GetUpdates):
+            await asyncio.sleep(0.05)
+            return []
         if isinstance(method, (SendPhoto, EditMessageMedia)):
             self._id += 1
             return Message(message_id=self._id, date=0, chat=Chat(id=ADMIN, type="private"),

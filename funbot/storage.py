@@ -76,6 +76,10 @@ class Storage:
         with self.db:
             self.db.execute("UPDATE timers SET next_check_at=cooldown_until, last_error=''")
 
+    def clear_timers(self):
+        with self.db:
+            self.db.execute("DELETE FROM timers")
+
     def add_history(self, name: str, status: str, detail: str = ""):
         with self.db:
             self.db.execute("INSERT INTO history (ts, name, status, detail) VALUES (?, ?, ?, ?)",

@@ -87,6 +87,8 @@ def filter_groups(groups, selected, mode, query=""):
         return [g for g in groups if g.key not in selected]
     if mode == "find":
         q = query.casefold()
+        if not q:           # запрос забыт (перезапуск, /start): «все» выбирать нельзя
+            return []
         return [g for g in groups if q in f"{g.game} {g.name}".casefold()
                 or any(q in lot.title.casefold() for lot in g.lots)]
     return list(groups)

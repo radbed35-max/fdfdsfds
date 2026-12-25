@@ -3,6 +3,8 @@ import asyncio
 import logging
 import time
 
+from FunPayAPI import exceptions
+
 from .funpay import FunPayGateway, NotConnected, RaiseResult
 from .storage import Storage
 
@@ -26,10 +28,14 @@ class Bumper:
 
     @property
     def paused_until(self) -> float:
-        return float(self.storage.get("paused_until", 0))
+        try:
+            return float(self.storage.get("paused_until", 0))
+        except ValueError:
+            return 0.0
 
     def start(self):
         self.storage.set("autobump_enabled", "1")
+        self.storage.delete("plan_error")
         self.storage.delete("paused_until")
         self.storage.reset_checks()
 
@@ -106,6 +112,10 @@ class Bumper:
             plan = await self.plan()
         except NotConnected:
             return
+        except Exception as error:
+            await self._plan_failed(error)
+            raise           # run() увеличит паузу между попытками
+        self.storage.delete("plan_error")
         for category_id, (game, subs) in plan.items():
             if not self.active or not self.gateway.connected:
                 break
@@ -116,6 +126,17 @@ class Bumper:
             except NotConnected:
                 break
             await asyncio.sleep(self.pause)
+
+    async def _plan_failed(self, error):
+        """Список лотов не загрузился: владелец должен узнать, но один раз."""
+        kind = type(error).__name__
+        message = ("FunPay не принял golden_key, введи новый"
+                   if isinstance(error, exceptions.UnauthorizedError)
+                   else f"Не могу загрузить лоты ({kind})")
+        if self.storage.get("plan_error") != message:
+            self.storage.set("plan_error", message)
+            self.storage.add_history("FunPay", "error", message)
+            await self._tell("error", message)
 
     async def run(self):
         delay = 5
