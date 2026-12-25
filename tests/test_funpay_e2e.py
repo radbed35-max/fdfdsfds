@@ -45,7 +45,7 @@ def test_raise_one_request_per_game_then_cooldown(bot, run, clock):
 
 
 @pytest.mark.parametrize("mode,expected", [
-    ("refuse", "Поднятие недоступно"), ("500", "Сбой связи"), ("logout", "golden_key")])
+    ("refuse", "Поднятие недоступно"), ("500", "код 500"), ("logout", "golden_key")])
 def test_failures_are_reported_once(bot, run, clock, mode, expected):
     app = bot.app
     app.storage.select([(55, 300)], True)
@@ -124,3 +124,23 @@ def test_app_starts_polls_and_stops(bot, make_app, run):
     run(scenario())
     names = {type(c).__name__ for c in tg.calls}
     assert {"SetMyCommands", "SetMyDescription", "GetUpdates"} <= names and app.gateway.connected
+
+
+def test_rejected_raise_shows_code_and_retries_hourly(bot, run, clock):
+    bot.app.storage.select([(55, 300)], True)
+    bot.app.bumper.start()
+    bot.funpay.fail_mode = "428"
+    run(bot.app.bumper.tick())
+    assert "код 428" in bot.tg.text and "Сбой связи" not in bot.tg.text
+    clock.advance(301)
+    run(bot.app.bumper.tick())
+    assert len(bot.funpay.raise_requests) == 1
+    clock.advance(3600)
+    run(bot.app.bumper.tick())
+    assert len(bot.funpay.raise_requests) == 2
+
+
+def test_cooldown_sent_with_error_code_is_a_cooldown(bot, run, clock):
+    bot.funpay.fail_mode = "429wait"
+    run(bot.press("now:55:300:all:0"))
+    assert bot.tg.toast == "⏳ FunPay просит подождать 2 ч 0 мин"

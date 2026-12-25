@@ -37,7 +37,7 @@ class FakeFunPay:
         self.cooldown = 4 * 3600
         self.raised_at: dict[int, float] = {}
         self.raise_requests = []
-        self.fail_mode = None       # None | "500" | "logout" | "refuse" | "garbage"
+        self.fail_mode = None       # None | "500" | "logout" | "refuse" | "garbage" | "428" | "429wait"
         self.user_id = 7
         self.now = time.time
         fake = self
@@ -74,6 +74,11 @@ class FakeFunPay:
                     return self.reply(500, "boom")
                 if not self.authorized():
                     return self.reply(403, "no")
+                if fake.fail_mode == "428":
+                    fake.raise_requests.append((int(form["game_id"][0]), []))
+                    return self.reply(428, "")
+                if fake.fail_mode == "429wait":
+                    return self.reply(429, json.dumps({"msg": "Подождите 2 часа."}), "application/json")
                 game = int(form["game_id"][0])
                 nodes = [int(x) for x in form["node_ids[]"]]
                 fake.raise_requests.append((game, nodes))
